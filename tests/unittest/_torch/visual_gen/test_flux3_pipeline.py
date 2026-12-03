@@ -73,6 +73,7 @@ from tensorrt_llm.visual_gen.args import (
     SkipSoftmaxAttentionConfig,
     SolAttentionConfig,
     TorchCompileConfig,
+    VCQuantAttentionConfig,
     VideoSparseAttentionConfig,
     VisualGenArgs,
 )
@@ -89,7 +90,7 @@ requires_sm100 = pytest.mark.skipif(
 )
 # The documented FLUX 3 SOL and VC-Attention recipes.
 SOL_SETTINGS = dict(tau=1.0, disabled_until_timestep=0.96)
-VC_SETTINGS = dict(qk_dtype="fp8", v_dtype="fp8", vc_attention=True, vc_repair_budget=0.005)
+VC_SETTINGS = dict(qk_dtype="fp8", v_dtype="fp8", repair_budget=0.005)
 
 
 # =============================================================================
@@ -341,7 +342,7 @@ def test_reference_slot_accepts_at_most_ten_images():
                 attention=SimpleNamespace(
                     backend="TRTLLM",
                     sparse_attention_config=None,
-                    quant_attention_config=SimpleNamespace(vc_attention=True, vc_repair_budget=0.0),
+                    quant_attention_config=VCQuantAttentionConfig(),
                 ),
                 torch_compile=SimpleNamespace(enable=False),
                 visual_gen_mapping=VisualGenMapping(world_size=2, rank=0, ulysses_size=2),
@@ -503,7 +504,7 @@ def test_quantized_attention_passes_the_check_unless_trtllm_is_compiled_and_grap
             )
 
     fp8 = dict(qk_dtype="fp8", v_dtype="fp8")
-    for quant in (QuantAttentionConfig(**VC_SETTINGS), QuantAttentionConfig(**fp8)):
+    for quant in (VCQuantAttentionConfig(**VC_SETTINGS), QuantAttentionConfig(**fp8)):
         cls._check_pipeline_config(load("TRTLLM", quant, compile=True, graphs=False))
         cls._check_pipeline_config(load("TRTLLM", quant, compile=False, graphs=True))
         with pytest.raises(
@@ -1441,7 +1442,7 @@ def test_sol_pipeline_keeps_the_dense_prefix_and_graphs_match_eager(
 def test_vc_attention_follows_the_denoise_schedule(tmp_path, monkeypatch, flow_map):
     """Every attention call of every step prepares VC operands at that step."""
     monkeypatch.setenv("TLLM_FMHA_LIBS", "+prims_ts")
-    quant = QuantAttentionConfig(qk_dtype="bf16", v_dtype="fp8", vc_attention=True)
+    quant = VCQuantAttentionConfig(qk_dtype="bf16", v_dtype="fp8")
     write_gpu_checkpoint(tmp_path, flow_map, **HEAD_DIM_128)
     pipeline = load_gpu_pipeline(
         tmp_path,
